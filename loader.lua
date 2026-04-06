@@ -8,13 +8,12 @@
         loadstring(game:HttpGet("https://raw.githubusercontent.com/Sethdsai/Fate.pw/main/loader.lua"))()
 
     @author Sethdsai
-    @version 1.0.0
+    @version 1.0.1
     @license MIT
 ]]
 
 local BASE = "https://raw.githubusercontent.com/Sethdsai/Fate.pw/main/"
 
--- Files to load (in dependency order)
 local FILES = {
     "src/Shared/Config.lua",
     "src/Shared/Theme.lua",
@@ -24,19 +23,61 @@ local FILES = {
 }
 
 -- =====================================================================
--- Fetch & Execute
+-- HTTP Fetch (multi-method fallback)
 -- =====================================================================
 
+local HttpService = game:GetService("HttpService")
+
 local function fetch(path)
-    local ok, src = pcall(game.HttpGet, game, BASE .. path)
-    if not ok or not src or src == "" then
-        warn("[Fate.pw] Failed to fetch: " .. path)
+    local url = BASE .. path
+    local ok, src
+
+    -- Method 1: game:HttpGet (most executors)
+    ok, src = pcall(function()
+        if game and type(game.HttpGet) == "function" then
+            return game:HttpGet(url)
+        end
         return nil
+    end)
+    if ok and src and type(src) == "string" and src ~= "" then
+        return src
     end
-    return src
+
+    -- Method 2: HttpService:GetAsync (standard Roblox API)
+    ok, src = pcall(function()
+        return HttpService:GetAsync(url)
+    end)
+    if ok and src and type(src) == "string" and src ~= "" then
+        return src
+    end
+
+    -- Method 3: HttpService:RequestAsync (full control)
+    ok, src = pcall(function()
+        local response = HttpService:RequestAsync({
+            Url = url,
+            Method = "GET",
+        })
+        if response.Success then
+            return response.Body
+        end
+        return nil
+    end)
+    if ok and src and type(src) == "string" and src ~= "" then
+        return src
+    end
+
+    warn("[Fate.pw] Failed to fetch: " .. path)
+    return nil
 end
 
-local function exec(src)
+-- =====================================================================
+-- Compile source into function
+-- =====================================================================
+
+local function compile(src)
+    if type(src) ~= "string" or src == "" then
+        return nil
+    end
     local fn, err = loadstring(src)
     if not fn then
         warn("[Fate.pw] Compile error: " .. tostring(err))
@@ -46,25 +87,36 @@ local function exec(src)
 end
 
 -- =====================================================================
--- Load all modules
+-- Boot sequence (dependency order)
 -- =====================================================================
 
--- 1. Config (no deps)
-local Config = exec(fetch(FILES[1]))
-if Config then Config = Config() end
+local ok, err = pcall(function()
+    -- 1. Config (no deps)
+    local ConfigFn = compile(fetch(FILES[1]))
+    if not ConfigFn then return end
+    local Config = ConfigFn()
 
--- 2. ThemeManager (no deps)
-local ThemeManager = exec(fetch(FILES[2]))
-if ThemeManager then ThemeManager = ThemeManager() end
+    -- 2. ThemeManager (no deps)
+    local ThemeFn = compile(fetch(FILES[2]))
+    if not ThemeFn then return end
+    local ThemeManager = ThemeFn()
 
--- 3. UIHelper (needs ThemeManager)
-local UIHelper = exec(fetch(FILES[3]))
-if UIHelper then UIHelper = UIHelper(ThemeManager) end
+    -- 3. UIHelper (needs ThemeManager)
+    local UIFn = compile(fetch(FILES[3]))
+    if not UIFn then return end
+    local UIHelper = UIFn(ThemeManager)
 
--- 4. Network (no deps)
-local Network = exec(fetch(FILES[4]))
-if Network then Network = Network() end
+    -- 4. Network (no deps)
+    local NetFn = compile(fetch(FILES[4]))
+    if not NetFn then return end
+    local Network = NetFn()
 
--- 5. FateHub (needs everything)
-local FateHub = exec(fetch(FILES[5]))
-if FateHub then FateHub(Config, ThemeManager, UIHelper, Network) end
+    -- 5. FateHub (needs everything)
+    local HubFn = compile(fetch(FILES[5]))
+    if not HubFn then return end
+    HubFn(Config, ThemeManager, UIHelper, Network)
+end)
+
+if not ok then
+    warn("[Fate.pw] Fatal error: " .. tostring(err))
+end

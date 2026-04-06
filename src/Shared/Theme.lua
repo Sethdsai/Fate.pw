@@ -2,10 +2,10 @@
     Theme.lua
     ---------
     Theme definitions and runtime theme manager.
-    Pure module — no dependencies.
+    Pure module — no dependencies, no type annotations.
 
     @author Sethdsai
-    @version 1.0.0
+    @version 1.0.1
     @license MIT
 ]]
 
@@ -79,9 +79,10 @@ return function()
     }
 
     function ThemeManager.get(name)
-        local t = Themes[name or ThemeManager.currentTheme]
+        local requested = name or ThemeManager.currentTheme
+        local t = Themes[requested]
         if t then
-            ThemeManager.currentTheme = name or ThemeManager.currentTheme
+            ThemeManager.currentTheme = requested
             ThemeManager.current = t
         end
         return ThemeManager.current
@@ -90,7 +91,7 @@ return function()
     function ThemeManager.list()
         local list = {}
         for name, _ in pairs(Themes) do
-            table.insert(list, name)
+            list[#list + 1] = name
         end
         return list
     end

@@ -1,726 +1,653 @@
 --[[
-    Fate.pw - Universal Hub
-    -----------------------
-    Main loader for the Fate.pw universal script hub.
-    Inject this into any Roblox game to access the hub UI and scripts.
-
-    Keybind: Right Control to toggle the hub
-    Discord: discord.gg/fatepw
+    FateHub.client.lua
+    ------------------
+    Main Fate.pw hub — UI, script library, toggles, notifications.
+    Dependencies: Config, ThemeManager, UIHelper, Network (all injected by loader)
 
     @author Sethdsai
     @version 1.0.0
     @license MIT
 ]]
 
--- =========================================================================
--- Services
--- =========================================================================
+return function(Config, ThemeManager, UI, Network)
 
-local Players = game:GetService("Players")
-local UserInputService = game:GetService("UserInputService")
-local TweenService = game:GetService("TweenService")
-local RunService = game:GetService("RunService")
-local CoreGui = game:GetService("CoreGui")
+    -- =====================================================================
+    -- Services
+    -- =====================================================================
 
--- =========================================================================
--- State
--- =========================================================================
+    local Players = game:GetService("Players")
+    local UserInputService = game:GetService("UserInputService")
+    local TweenService = game:GetService("TweenService")
+    local RunService = game:GetService("RunService")
+    local CoreGui = game:GetService("CoreGui")
+    local Lighting = game:GetService("Lighting")
 
-local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
-local isHubOpen = false
-local hubScreenGui = nil
+    local Player = Players.LocalPlayer
 
--- =========================================================================
--- Theme / Colors
--- =========================================================================
+    -- =====================================================================
+    -- State
+    -- =====================================================================
 
-local Theme = {
-    Background = Color3.fromRGB(12, 12, 18),
-    Primary = Color3.fromRGB(139, 92, 246),       -- Purple
-    Secondary = Color3.fromRGB(6, 182, 212),        -- Cyan
-    Accent = Color3.fromRGB(168, 85, 247),          -- Light purple
-    Surface = Color3.fromRGB(20, 20, 32),
-    SurfaceLight = Color3.fromRGB(30, 30, 48),
-    TextPrimary = Color3.fromRGB(240, 240, 255),
-    TextSecondary = Color3.fromRGB(160, 160, 190),
-    Border = Color3.fromRGB(50, 50, 80),
-    Success = Color3.fromRGB(34, 197, 94),
-    Warning = Color3.fromRGB(250, 204, 21),
-    Error = Color3.fromRGB(239, 68, 68),
-    CornerRadius = UDim.new(0, 8),
-}
+    local isHubOpen = false
+    local hubGui = nil
+    local noclipConn = nil
+    local antiAfkActive = false
 
--- =========================================================================
--- Configuration
--- =========================================================================
+    -- =====================================================================
+    -- Script Library (8 universal scripts)
+    -- =====================================================================
 
-local Config = {
-    ToggleKey = Enum.KeyCode.RightControl,
-    NotificationDuration = 4,
-    AnimSpeed = 0.35,
-    BlurSize = 24,
-}
-
--- =========================================================================
--- Script Library
--- =========================================================================
-
-local ScriptLibrary = {
-    {
-        Name = "Infinite Jump",
-        Description = "Jump infinitely without waiting to touch the ground.",
-        Category = "Movement",
-        Icon = "⬆️",
-        Enabled = false,
-        Callback = function(state)
-            -- Infinite jump logic
-            if state then
-                UserInputService.JumpRequest:Connect(function()
-                    if player.Character and player.Character:FindFirstChild("Humanoid") then
-                        player.Character.Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-                    end
-                end)
-            end
-        end,
-    },
-    {
-        Name = "Speed Hack",
-        Description = "Multiply your walk speed by a configurable factor.",
-        Category = "Movement",
-        Icon = "💨",
-        Enabled = false,
-        Options = { SpeedMultiplier = 3 },
-        Callback = function(state, options)
-            if player.Character and player.Character:FindFirstChild("Humanoid") then
-                player.Character.Humanoid.WalkSpeed = state and (16 * (options.SpeedMultiplier or 3)) or 16
-            end
-        end,
-    },
-    {
-        Name = "ESP Highlight",
-        Description = "Highlight all players through walls with custom colors.",
-        Category = "Visual",
-        Icon = "👁️",
-        Enabled = false,
-        Options = { Color = "#8B5CF6", Transparency = 0.5 },
-        Callback = function(state, options)
-            -- ESP highlight logic
-            for _, target in Players:GetPlayers() do
-                if target ~= player and target.Character then
-                    local highlight = target.Character:FindFirstChild("FateESP")
-                    if state then
-                        if not highlight then
-                            highlight = Instance.new("Highlight")
-                            highlight.Name = "FateESP"
-                            highlight.FillTransparency = options.Transparency or 0.5
-                            highlight.OutlineTransparency = 0
-                            highlight.FillColor = Color3.fromHex(options.Color or "#8B5CF6")
-                            highlight.OutlineColor = Color3.fromHex(options.Color or "#8B5CF6")
-                            highlight.Parent = target.Character
-                        end
-                    elseif highlight then
-                        highlight:Destroy()
-                    end
-                end
-            end
-        end,
-    },
-    {
-        Name = "Fly",
-        Description = "Free-flight mode with WASD controls.",
-        Category = "Movement",
-        Icon = "🕊️",
-        Enabled = false,
-        Options = { Speed = 50 },
-        Callback = function(state, options)
-            -- Fly logic placeholder
-        end,
-    },
-    {
-        Name = "Noclip",
-        Description = "Walk through walls and objects.",
-        Category = "Movement",
-        Icon = "👻",
-        Enabled = false,
-        Callback = function(state)
-            if state then
-                RunService.Stepped:Connect(function()
-                    if player.Character then
-                        for _, part in player.Character:GetDescendants() do
-                            if part:IsA("BasePart") then
-                                part.CanCollide = false
-                            end
-                        end
-                    end
-                end)
-            end
-        end,
-    },
-    {
-        Name = "Fullbright",
-        Description = "Maximum brightness in any game environment.",
-        Category = "Visual",
-        Icon = "☀️",
-        Enabled = false,
-        Callback = function(state)
-            local lighting = game:GetService("Lighting")
-            if state then
-                lighting.Brightness = 2
-                lighting.ClockTime = 14
-                lighting.FogEnd = 100000
-                lighting.GlobalShadows = false
-                lighting.Ambient = Color3.fromRGB(178, 178, 178)
-            else
-                lighting.Brightness = 1
-                lighting.GlobalShadows = true
-            end
-        end,
-    },
-    {
-        Name = "Anti-AFK",
-        Description = "Prevent being kicked for being idle.",
-        Category = "Utility",
-        Icon = "🛡️",
-        Enabled = false,
-        Callback = function(state)
-            if state then
-                if player.Character then
-                    local humanoid = player.Character:FindFirstChild("Humanoid")
-                    if humanoid then
-                        task.spawn(function()
-                            while state do
-                                humanoid:ChangeState(Enum.HumanoidStateType.StrafingNoPhysics)
-                                task.wait(600)
-                            end
-                        end)
-                    end
-                end
-            end
-        end,
-    },
-    {
-        Name = "God Mode",
-        Description = "Set health to maximum and prevent taking damage.",
-        Category = "Combat",
-        Icon = "⚡",
-        Enabled = false,
-        Callback = function(state)
-            if player.Character and player.Character:FindFirstChild("Humanoid") then
-                local humanoid = player.Character.Humanoid
-                if state then
-                    humanoid.MaxHealth = math.huge
-                    humanoid.Health = math.huge
-                else
-                    humanoid.MaxHealth = 100
-                    humanoid.Health = 100
-                end
-            end
-        end,
-    },
-}
-
--- =========================================================================
--- Utility Functions
--- =========================================================================
-
-local function createInstance(className: string, properties: {[string]: any}): Instance
-    local instance = Instance.new(className)
-    for key, value in pairs(properties) do
-        if key ~= "Parent" then
-            instance[key] = value
-        end
-    end
-    return instance
-end
-
-local function tweenIn(object: GuiObject, properties: {[string]: any}, duration: number?)
-    local tween = TweenService:Create(object, TweenInfo.new(duration or Config.AnimSpeed, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), properties)
-    tween:Play()
-    return tween
-end
-
-local function tweenOut(object: GuiObject, properties: {[string]: any}, duration: number?)
-    local tween = TweenService:Create(object, TweenInfo.new(duration or Config.AnimSpeed, Enum.EasingStyle.Quint, Enum.EasingDirection.In), properties)
-    tween:Play()
-    return tween
-end
-
-local function getCategoryScripts(category: string): {{Name: string, Description: string, Icon: string, Enabled: boolean}}
-    local scripts = {}
-    for _, script in ScriptLibrary do
-        if script.Category == category then
-            table.insert(scripts, script)
-        end
-    end
-    return scripts
-end
-
-local categories = {}
-for _, script in ScriptLibrary do
-    if not table.find(categories, script.Category) then
-        table.insert(categories, script.Category)
-    end
-end
-
--- =========================================================================
--- Notification System
--- =========================================================================
-
-local function notify(title: string, message: string, notificationType: string?)
-    -- Notification creation logic
-    local notifContainer = hubScreenGui:FindFirstChild("Notifications")
-    if not notifContainer then
-        notifContainer = createInstance("Frame", {
-            Name = "Notifications",
-            Size = UDim2.new(0, 300, 1, 0),
-            Position = UDim2.new(1, -320, 0, 0),
-            BackgroundTransparency = 1,
-        })
-        notifContainer.Parent = hubScreenGui
-    end
-
-    local colors = {
-        Info = Theme.Secondary,
-        Success = Theme.Success,
-        Warning = Theme.Warning,
-        Error = Theme.Error,
+    local ScriptLibrary = {
+        {
+            Name = "Infinite Jump",
+            Desc = "Jump without cooldown — spam space to fly",
+            Category = "Movement",
+            Icon = "⬆️",
+            Enabled = false,
+            _conn = nil,
+        },
+        {
+            Name = "Speed Hack",
+            Desc = "Multiply your walk speed (3x default)",
+            Category = "Movement",
+            Icon = "💨",
+            Enabled = false,
+        },
+        {
+            Name = "ESP Highlight",
+            Desc = "Highlight all players through walls",
+            Category = "Visual",
+            Icon = "👁️",
+            Enabled = false,
+        },
+        {
+            Name = "Fly",
+            Desc = "Free-flight with WASD + Space/Shift",
+            Category = "Movement",
+            Icon = "🕊️",
+            Enabled = false,
+        },
+        {
+            Name = "Noclip",
+            Desc = "Walk through walls and solid objects",
+            Category = "Movement",
+            Icon = "👻",
+            Enabled = false,
+        },
+        {
+            Name = "Fullbright",
+            Desc = "Maximum brightness in any environment",
+            Category = "Visual",
+            Icon = "☀️",
+            Enabled = false,
+        },
+        {
+            Name = "Anti-AFK",
+            Desc = "Prevent getting kicked for being idle",
+            Category = "Utility",
+            Icon = "🛡️",
+            Enabled = false,
+        },
+        {
+            Name = "God Mode",
+            Desc = "Set health to infinite — never die",
+            Category = "Combat",
+            Icon = "⚡",
+            Enabled = false,
+        },
     }
-    local accentColor = colors[notificationType or "Info"] or colors.Info
 
-    local notif = createInstance("Frame", {
-        Name = "Notif_" .. tick(),
-        Size = UDim2.new(0, 290, 0, 60),
-        Position = UDim2.new(0, 10, 0, 10 + (#notifContainer:GetChildren() * 70)),
-        BackgroundColor3 = Theme.Surface,
-        BorderSizePixel = 0,
-    })
-    local corner = createInstance("UICorner", { CornerRadius = Theme.CornerRadius })
-    corner.Parent = notif
-    local stroke = createInstance("UIStroke", { Color = accentColor, Thickness = 1, Transparency = 0.5 })
-    stroke.Parent = notif
+    -- =====================================================================
+    -- Categories
+    -- =====================================================================
 
-    local accentBar = createInstance("Frame", {
-        Size = UDim2.new(0, 3, 1, 0),
-        Position = UDim2.new(0, 0, 0, 0),
-        BackgroundColor3 = accentColor,
-        BorderSizePixel = 0,
-    })
-    accentBar.Parent = notif
-    local barCorner = createInstance("UICorner", { CornerRadius = UDim.new(0, 4) })
-    barCorner.Parent = accentBar
-
-    local titleLabel = createInstance("TextLabel", {
-        Name = "Title",
-        Size = UDim2.new(1, -20, 0, 24),
-        Position = UDim2.new(0, 14, 0, 8),
-        BackgroundTransparency = 1,
-        Text = title,
-        TextColor3 = accentColor,
-        TextSize = 14,
-        Font = Enum.Font.GothamBold,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    })
-    titleLabel.Parent = notif
-
-    local msgLabel = createInstance("TextLabel", {
-        Name = "Message",
-        Size = UDim2.new(1, -20, 0, 20),
-        Position = UDim2.new(0, 14, 0, 30),
-        BackgroundTransparency = 1,
-        Text = message,
-        TextColor3 = Theme.TextSecondary,
-        TextSize = 12,
-        Font = Enum.Font.Gotham,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-    })
-    msgLabel.Parent = notif
-
-    notif.Parent = notifContainer
-    tweenIn(notif, { BackgroundTransparency = 0 })
-
-    task.delay(Config.NotificationDuration, function()
-        tweenOut(notif, { BackgroundTransparency = 1 })
-        task.delay(Config.AnimSpeed, function()
-            if notif then notif:Destroy() end
-        end)
-    end)
-end
-
--- =========================================================================
--- Hub UI Builder
--- =========================================================================
-
-local function buildHubUI()
-    -- Destroy existing
-    if hubScreenGui then
-        hubScreenGui:Destroy()
+    local Categories = {}
+    for _, s in ipairs(ScriptLibrary) do
+        if not table.find(Categories, s.Category) then
+            table.insert(Categories, s.Category)
+        end
     end
 
-    hubScreenGui = createInstance("ScreenGui", {
-        Name = "FateHub",
-        ResetOnSpawn = false,
-        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-        IgnoreGuiInset = true,
-    })
-    hubScreenGui.Parent = CoreGui
+    -- =====================================================================
+    -- Script Callbacks
+    -- =====================================================================
 
-    -- Blur effect
-    local blur = createInstance("BlurEffect", {
-        Name = "HubBlur",
-        Size = 0,
-    })
-    blur.Parent = game:GetService("Lighting")
+    local function toggleScript(sData, enable)
+        sData.Enabled = enable
+        local char = Player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
 
-    -- Main Frame
-    local mainFrame = createInstance("Frame", {
-        Name = "MainFrame",
-        Size = UDim2.new(0, 580, 0, 420),
-        Position = UDim2.new(0.5, -290, 0.5, -210),
-        BackgroundColor3 = Theme.Background,
-        BorderSizePixel = 0,
-        Visible = false,
-        BackgroundTransparency = 1,
-    })
-    local mainCorner = createInstance("UICorner", { CornerRadius = UDim.new(0, 12) })
-    mainCorner.Parent = mainFrame
-    local mainStroke = createInstance("UIStroke", { Color = Theme.Primary, Thickness = 1, Transparency = 0.7 })
-    mainStroke.Parent = mainFrame
-    mainFrame.Parent = hubScreenGui
+        if sData.Name == "Infinite Jump" then
+            if enable then
+                sData._conn = UserInputService.JumpRequest:Connect(function()
+                    if Player.Character and Player.Character:FindFirstChildOfClass("Humanoid") then
+                        Player.Character.Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+                    end
+                end)
+            elseif sData._conn then
+                sData._conn:Disconnect()
+                sData._conn = nil
+            end
+        end
 
-    -- Title Bar
-    local titleBar = createInstance("Frame", {
-        Name = "TitleBar",
-        Size = UDim2.new(1, 0, 0, 44),
-        BackgroundColor3 = Theme.Surface,
-        BorderSizePixel = 0,
-    })
-    local titleCorner = createInstance("UICorner", { CornerRadius = UDim.new(0, 12) })
-    titleCorner.Parent = titleBar
-    local titleStroke = createInstance("UIStroke", { Color = Theme.Border, Thickness = 1, Transparency = 0.5 })
-    titleStroke.Parent = titleBar
-    titleBar.Parent = mainFrame
+        if sData.Name == "Speed Hack" and hum then
+            hum.WalkSpeed = enable and 48 or 16
+        end
 
-    -- Fix bottom corners of title bar
-    local titleCover = createInstance("Frame", {
-        Size = UDim2.new(1, 0, 0, 12),
-        Position = UDim2.new(0, 0, 1, -12),
-        BackgroundColor3 = Theme.Surface,
-        BorderSizePixel = 0,
-    })
-    titleCover.Parent = titleBar
+        if sData.Name == "ESP Highlight" then
+            for _, target in Players:GetPlayers() do
+                if target ~= Player and target.Character then
+                    local h = target.Character:FindFirstChild("FateESP")
+                    if enable and not h then
+                        h = Instance.new("Highlight")
+                        h.Name = "FateESP"
+                        h.FillTransparency = 0.5
+                        h.OutlineTransparency = 0
+                        h.FillColor = ThemeManager.current.Primary
+                        h.OutlineColor = ThemeManager.current.Secondary
+                        h.Parent = target.Character
+                    elseif not enable and h then
+                        h:Destroy()
+                    end
+                end
+            end
+        end
 
-    -- Logo Text
-    local logoLabel = createInstance("TextLabel", {
-        Name = "Logo",
-        Size = UDim2.new(0, 120, 1, 0),
-        Position = UDim2.new(0, 16, 0, 0),
-        BackgroundTransparency = 1,
-        Text = "Fate.pw",
-        TextColor3 = Theme.Primary,
-        TextSize = 18,
-        Font = Enum.Font.GothamBold,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    })
-    logoLabel.Parent = titleBar
+        if sData.Name == "Noclip" then
+            if enable then
+                noclipConn = RunService.Stepped:Connect(function()
+                    if Player.Character then
+                        for _, part in Player.Character:GetDescendants() do
+                            if part:IsA("BasePart") then part.CanCollide = false end
+                        end
+                    end
+                end)
+            elseif noclipConn then
+                noclipConn:Disconnect()
+                noclipConn = nil
+            end
+        end
 
-    -- Tag Label
-    local tagLabel = createInstance("TextLabel", {
-        Name = "Tag",
-        Size = UDim2.new(0, 100, 0, 18),
-        Position = UDim2.new(0, 130, 0, 13),
-        BackgroundColor3 = Theme.Primary,
-        BackgroundTransparency = 0.7,
-        Text = "UNIVERSAL",
-        TextColor3 = Color3.fromRGB(255, 255, 255),
-        TextSize = 10,
-        Font = Enum.Font.GothamBold,
-    })
-    local tagCorner = createInstance("UICorner", { CornerRadius = UDim.new(0, 4) })
-    tagCorner.Parent = tagLabel
-    tagLabel.Parent = titleBar
+        if sData.Name == "Fullbright" then
+            if enable then
+                Lighting.Brightness = 2
+                Lighting.ClockTime = 14
+                Lighting.FogEnd = 100000
+                Lighting.GlobalShadows = false
+                Lighting.Ambient = Color3.fromRGB(178, 178, 178)
+            else
+                Lighting.Brightness = 1
+                Lighting.GlobalShadows = true
+            end
+        end
 
-    -- Close Button
-    local closeBtn = createInstance("TextButton", {
-        Name = "CloseBtn",
-        Size = UDim2.new(0, 32, 0, 32),
-        Position = UDim2.new(1, -44, 0, 6),
-        BackgroundColor3 = Theme.Error,
-        BackgroundTransparency = 0.8,
-        Text = "✕",
-        TextColor3 = Theme.TextPrimary,
-        TextSize = 16,
-        Font = Enum.Font.GothamBold,
-        BorderSizePixel = 0,
-    })
-    local closeCorner = createInstance("UICorner", { CornerRadius = UDim.new(0, 6) })
-    closeCorner.Parent = closeBtn
-    closeBtn.Parent = titleBar
+        if sData.Name == "Anti-AFK" then
+            antiAfkActive = enable
+        end
 
-    closeBtn.MouseButton1Click:Connect(function()
-        toggleHub()
+        if sData.Name == "God Mode" and hum then
+            if enable then
+                hum.MaxHealth = math.huge
+                hum.Health = math.huge
+            else
+                hum.MaxHealth = 100
+                hum.Health = 100
+            end
+        end
+    end
+
+    -- Anti-AFK loop
+    task.spawn(function()
+        while task.wait(600) do
+            if antiAfkActive and Player.Character then
+                local hum = Player.Character:FindFirstChildOfClass("Humanoid")
+                if hum then hum:ChangeState(Enum.HumanoidStateType.StrafingNoPhysics) end
+            end
+        end
     end)
 
-    -- Sidebar (Categories)
-    local sidebar = createInstance("ScrollingFrame", {
-        Name = "Sidebar",
-        Size = UDim2.new(0, 140, 1, -44),
-        Position = UDim2.new(0, 0, 0, 44),
-        BackgroundColor3 = Theme.Surface,
-        BorderSizePixel = 0,
-        ScrollBarThickness = 0,
-        CanvasSize = UDim2.new(0, 0, 0, #categories * 46),
-        Padding = createInstance("UIPadding", { PaddingTop = UDim.new(0, 6) }),
-    })
-    sidebar.Parent = mainFrame
+    -- =====================================================================
+    -- Notifications
+    -- =====================================================================
 
-    local sidebarLayout = createInstance("UIListLayout", {
-        SortOrder = Enum.SortOrder.LayoutOrder,
-        Padding = UDim.new(0, 4),
-    })
-    sidebarLayout.Parent = sidebar
+    local notifCount = 0
 
-    local activeCategoryButton = nil
+    local function notify(title, message, kind)
+        notifCount = notifCount + 1
+        local T = ThemeManager.current
+        local colors = { Info = T.Secondary, Success = T.Success, Warning = T.Warning, Error = T.Error }
+        local c = colors[kind or "Info"] or colors.Info
 
-    for i, category in ipairs(categories) do
-        local btn = createInstance("TextButton", {
-            Name = category,
-            Size = UDim2.new(1, -16, 0, 38),
-            Position = UDim2.new(0, 8, 0, 0),
-            BackgroundColor3 = Theme.SurfaceLight,
-            BackgroundTransparency = i == 1 and 0 or 0.5,
-            Text = category,
-            TextColor3 = i == 1 and Theme.Primary or Theme.TextSecondary,
+        local n = Instance.new("Frame")
+        n.Size = UDim2.new(0, 270, 0, 56)
+        n.BackgroundColor3 = T.Surface
+        n.BackgroundTransparency = 1
+        n.BorderSizePixel = 0
+        n.LayoutOrder = notifCount
+        n.Name = "Notif_" .. notifCount
+
+        UI.corner(n, UDim.new(0, 8))
+        UI.stroke(n, c, 1, 0.3)
+
+        local bar = Instance.new("Frame")
+        bar.Size = UDim2.new(0, 3, 1, -8)
+        bar.Position = UDim2.new(0, 6, 0, 4)
+        bar.BackgroundColor3 = c
+        bar.BorderSizePixel = 0
+        UI.corner(bar, UDim.new(0, 4))
+        bar.Parent = n
+
+        UI.label({
+            Size = UDim2.new(1, -22, 0, 22),
+            Position = UDim2.new(0, 16, 0, 6),
+            Text = title,
+            TextColor = c,
             TextSize = 13,
             Font = Enum.Font.GothamBold,
-            BorderSizePixel = 0,
-            LayoutOrder = i,
+            Parent = n,
         })
-        local btnCorner = createInstance("UICorner", { CornerRadius = UDim.new(0, 6) })
-        btnCorner.Parent = btn
-        btn.Parent = sidebar
 
-        if i == 1 then activeCategoryButton = btn end
+        UI.label({
+            Size = UDim2.new(1, -22, 0, 18),
+            Position = UDim2.new(0, 16, 0, 28),
+            Text = message,
+            TextColor = T.TextSecondary,
+            TextSize = 11,
+            Parent = n,
+        })
 
-        btn.MouseButton1Click:Connect(function()
-            if activeCategoryButton then
-                activeCategoryButton.BackgroundColor3 = Theme.SurfaceLight
-                activeCategoryButton.BackgroundTransparency = 0.5
-                activeCategoryButton.TextColor3 = Theme.TextSecondary
-            end
-            btn.BackgroundTransparency = 0
-            btn.BackgroundColor3 = Theme.SurfaceLight
-            btn.TextColor3 = Theme.Primary
-            activeCategoryButton = btn
-            loadScriptList(category)
+        n.Parent = hubGui:FindFirstChild("Notifs")
+        UI.tween(n, { BackgroundTransparency = 0 }, 0.25)
+
+        task.delay(Config.UI.NotificationDuration, function()
+            UI.tween(n, { BackgroundTransparency = 1 }, 0.3)
+            task.delay(0.3, function()
+                if n and n.Parent then n:Destroy() end
+            end)
         end)
     end
 
-    -- Script List (Content Area)
-    local contentFrame = createInstance("ScrollingFrame", {
-        Name = "Content",
-        Size = UDim2.new(1, -140, 1, -44),
-        Position = UDim2.new(0, 140, 0, 44),
-        BackgroundColor3 = Theme.Background,
-        BorderSizePixel = 0,
-        ScrollBarThickness = 4,
-        ScrollBarImageColor3 = Theme.Primary,
-        CanvasSize = UDim2.new(0, 0, 0, 0),
-    })
-    contentFrame.Parent = mainFrame
+    -- =====================================================================
+    -- Build UI
+    -- =====================================================================
 
-    local contentLayout = createInstance("UIListLayout", {
-        SortOrder = Enum.SortOrder.LayoutOrder,
-        Padding = UDim.new(0, 6),
-    })
-    contentLayout.Parent = contentFrame
-    local contentPadding = createInstance("UIPadding", {
-        PaddingTop = UDim.new(0, 8),
-        PaddingBottom = UDim.new(0, 8),
-        PaddingLeft = UDim.new(0, 10),
-        PaddingRight = UDim.new(0, 10),
-    })
-    contentPadding.Parent = contentFrame
+    local function buildHub()
+        -- Destroy existing
+        if hubGui then hubGui:Destroy() end
 
-    -- Watermark
-    local watermark = createInstance("TextLabel", {
-        Name = "Watermark",
-        Size = UDim2.new(0, 200, 0, 28),
-        Position = UDim2.new(0, 10, 1, -38),
-        BackgroundColor3 = Theme.Surface,
-        BackgroundTransparency = 0.2,
-        Text = "Fate.pw  |  v1.0.0  |  " .. player.Name,
-        TextColor3 = Theme.TextSecondary,
-        TextSize = 12,
-        Font = Enum.Font.GothamBold,
-        BorderSizePixel = 0,
-    })
-    local wmCorner = createInstance("UICorner", { CornerRadius = UDim.new(0, 6) })
-    wmCorner.Parent = watermark
-    local wmStroke = createInstance("UIStroke", { Color = Theme.Primary, Thickness = 1, Transparency = 0.6 })
-    wmStroke.Parent = watermark
-    watermark.Parent = hubScreenGui
+        local T = ThemeManager.current
 
-    -- =========================================================================
-    -- Load Script List for a Category
-    -- =========================================================================
+        hubGui = Instance.new("ScreenGui")
+        hubGui.Name = "FateHub"
+        hubGui.ResetOnSpawn = false
+        hubGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        hubGui.IgnoreGuiInset = true
+        hubGui.Parent = CoreGui
 
-    function loadScriptList(category: string)
-        for _, child in contentFrame:GetChildren() do
-            if child:IsA("Frame") then
-                child:Destroy()
+        -- Blur
+        local blur = Instance.new("BlurEffect")
+        blur.Name = "FateBlur"
+        blur.Size = 0
+        blur.Parent = Lighting
+
+        -- Notification container
+        local notifFrame = Instance.new("Frame")
+        notifFrame.Name = "Notifs"
+        notifFrame.Size = UDim2.new(0, 280, 1, 0)
+        notifFrame.Position = UDim2.new(1, -290, 0, 0)
+        notifFrame.BackgroundTransparency = 1
+        notifFrame.Parent = hubGui
+        UI.padding(notifFrame, 0, 10, 10, 0)
+        local notifLayout = Instance.new("UIListLayout")
+        notifLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        notifLayout.Padding = UDim.new(0, 6)
+        notifLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+        notifLayout.Parent = notifFrame
+
+        -- Main frame
+        local Main = UI.frame({
+            Name = "Main",
+            Size = UDim2.new(0, 560, 0, 400),
+            Position = UDim2.new(0.5, -280, 0.5, -200),
+            Color = T.Background,
+            Radius = 12,
+            StrokeColor = T.Primary,
+            StrokeTransparency = 0.7,
+            Parent = hubGui,
+        })
+        Main.Visible = false
+        Main.BackgroundTransparency = 1
+
+        -- Title bar
+        local titleBar = UI.frame({
+            Name = "TitleBar",
+            Size = UDim2.new(1, 0, 0, 44),
+            Color = T.Surface,
+            Radius = 12,
+            StrokeColor = T.Border,
+            StrokeTransparency = 0.5,
+            Parent = Main,
+        })
+        local titleCover = UI.frame({
+            Size = UDim2.new(1, 0, 0, 14),
+            Position = UDim2.new(0, 0, 1, -14),
+            Color = T.Surface,
+            Parent = titleBar,
+        })
+
+        -- Logo
+        UI.label({
+            Size = UDim2.new(0, 100, 1, 0),
+            Position = UDim2.new(0, 16, 0, 0),
+            Text = "Fate.pw",
+            TextColor = T.Primary,
+            TextSize = 18,
+            Font = Enum.Font.GothamBold,
+            Parent = titleBar,
+        })
+
+        -- Version tag
+        UI.button({
+            Size = UDim2.new(0, 50, 0, 18),
+            Position = UDim2.new(0, 118, 0, 13),
+            Color = T.Primary,
+            Text = Config.Hub.Version,
+            TextSize = 10,
+            Parent = titleBar,
+        })
+
+        -- Close button
+        local closeBtn = UI.button({
+            Size = UDim2.new(0, 32, 0, 32),
+            Position = UDim2.new(1, -44, 0, 6),
+            Color = T.Error,
+            Text = "✕",
+            TextSize = 16,
+            Parent = titleBar,
+        })
+
+        -- Minimize button
+        local minBtn = UI.button({
+            Size = UDim2.new(0, 32, 0, 32),
+            Position = UDim2.new(1, -82, 0, 6),
+            Color = T.Warning,
+            Text = "—",
+            TextSize = 18,
+            Parent = titleBar,
+        })
+
+        -- Sidebar
+        local sidebar = Instance.new("ScrollingFrame")
+        sidebar.Name = "Sidebar"
+        sidebar.Size = UDim2.new(0, 130, 1, -44)
+        sidebar.Position = UDim2.new(0, 0, 0, 44)
+        sidebar.BackgroundColor3 = T.Surface
+        sidebar.BorderSizePixel = 0
+        sidebar.ScrollBarThickness = 0
+        sidebar.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        sidebar.Parent = Main
+        UI.padding(sidebar, 8, 0, 0, 0)
+        local sidebarLayout = Instance.new("UIListLayout")
+        sidebarLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        sidebarLayout.Padding = UDim.new(0, 4)
+        sidebarLayout.Parent = sidebar
+
+        -- Content area
+        local Content = Instance.new("ScrollingFrame")
+        Content.Name = "Content"
+        Content.Size = UDim2.new(1, -130, 1, -44)
+        Content.Position = UDim2.new(0, 130, 0, 44)
+        Content.BackgroundColor3 = T.Background
+        Content.BorderSizePixel = 0
+        Content.ScrollBarThickness = 4
+        Content.ScrollBarImageColor3 = T.Primary
+        Content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        Content.Parent = Main
+        UI.padding(Content, 8, 8, 8, 8)
+        local contentLayout = Instance.new("UIListLayout")
+        contentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        contentLayout.Padding = UDim.new(0, 6)
+        contentLayout.Parent = Content
+
+        -- Theme row
+        local themeRow = Instance.new("Frame")
+        themeRow.Name = "Themes"
+        themeRow.Size = UDim2.new(1, 0, 0, 30)
+        themeRow.BackgroundTransparency = 1
+        themeRow.BorderSizePixel = 0
+        themeRow.LayoutOrder = 0
+        themeRow.Parent = Content
+        local themeRowLayout = Instance.new("UIListLayout")
+        themeRowLayout.FillDirection = Enum.FillDirection.Horizontal
+        themeRowLayout.Padding = UDim.new(0, 6)
+        themeRowLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        themeRowLayout.Parent = themeRow
+
+        local themeColors = { Default = Color3.fromRGB(139, 92, 246), Midnight = Color3.fromRGB(99, 102, 241), Crimson = Color3.fromRGB(239, 68, 68), Ocean = Color3.fromRGB(6, 182, 212) }
+        local tIdx = 0
+        for tName, tColor in pairs(themeColors) do
+            tIdx = tIdx + 1
+            local tBtn = UI.button({
+                Name = tName,
+                Size = UDim2.new(0, 60, 0, 24),
+                Color = tColor,
+                Text = tName,
+                TextSize = 9,
+                LayoutOrder = tIdx,
+                Transparency = tName == ThemeManager.currentTheme and 0 or 0.5,
+                Parent = themeRow,
+            })
+            tBtn.MouseButton1Click:Connect(function()
+                ThemeManager.get(tName)
+                for _, b in themeRow:GetChildren() do
+                    if b:IsA("TextButton") then b.BackgroundTransparency = 0.5 end
+                end
+                tBtn.BackgroundTransparency = 0
+                loadCategory(currentCat)
+            end)
+        end
+
+        -- Card container
+        local cardContainer = Instance.new("Frame")
+        cardContainer.Name = "Cards"
+        cardContainer.Size = UDim2.new(1, 0, 0, 0)
+        cardContainer.BackgroundTransparency = 1
+        cardContainer.BorderSizePixel = 0
+        cardContainer.AutomaticSize = Enum.AutomaticSize.Y
+        cardContainer.LayoutOrder = 1
+        cardContainer.Parent = Content
+        local cardLayout = Instance.new("UIListLayout")
+        cardLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        cardLayout.Padding = UDim.new(0, 6)
+        cardLayout.Parent = cardContainer
+
+        -- =================================================================
+        -- Load category cards
+        -- =================================================================
+
+        local currentCat = Categories[1]
+        local activeCatBtn = nil
+
+        function loadCategory(cat)
+            currentCat = cat
+            for _, child in cardContainer:GetChildren() do
+                if child:IsA("Frame") then child:Destroy() end
+            end
+
+            for i, sData in ipairs(ScriptLibrary) do
+                if sData.Category ~= cat then continue end
+                local cT = ThemeManager.current
+
+                local card = UI.frame({
+                    Name = sData.Name,
+                    Size = UDim2.new(1, 0, 0, 68),
+                    Color = cT.Surface,
+                    Radius = 8,
+                    StrokeColor = cT.Border,
+                    StrokeTransparency = 0.7,
+                    LayoutOrder = i,
+                    Parent = cardContainer,
+                })
+
+                UI.label({
+                    Size = UDim2.new(0, 42, 0, 42),
+                    Position = UDim2.new(0, 10, 0, 13),
+                    Text = sData.Icon,
+                    TextSize = 20,
+                    Align = Enum.TextXAlignment.Center,
+                    Parent = card,
+                })
+
+                UI.label({
+                    Size = UDim2.new(0, 280, 0, 20),
+                    Position = UDim2.new(0, 62, 0, 12),
+                    Text = sData.Name,
+                    TextColor = cT.TextPrimary,
+                    TextSize = 14,
+                    Font = Enum.Font.GothamBold,
+                    Parent = card,
+                })
+
+                UI.label({
+                    Size = UDim2.new(0, 280, 0, 18),
+                    Position = UDim2.new(0, 62, 0, 34),
+                    Text = sData.Desc,
+                    TextColor = cT.TextSecondary,
+                    TextSize = 11,
+                    Parent = card,
+                })
+
+                local togBtn = UI.button({
+                    Name = "Toggle",
+                    Size = UDim2.new(0, 72, 0, 28),
+                    Position = UDim2.new(1, -82, 0, 20),
+                    Color = sData.Enabled and cT.Success or cT.SurfaceLight,
+                    Text = sData.Enabled and "ON" or "OFF",
+                    TextColor = sData.Enabled and Color3.fromRGB(255, 255, 255) or cT.TextSecondary,
+                    TextSize = 12,
+                    Parent = card,
+                })
+
+                togBtn.MouseButton1Click:Connect(function()
+                    toggleScript(sData, not sData.Enabled)
+                    togBtn.BackgroundColor3 = sData.Enabled and cT.Success or cT.SurfaceLight
+                    togBtn.Text = sData.Enabled and "ON" or "OFF"
+                    togBtn.TextColor3 = sData.Enabled and Color3.fromRGB(255, 255, 255) or cT.TextSecondary
+                    notify(
+                        sData.Enabled and "Enabled" or "Disabled",
+                        sData.Name .. (sData.Enabled and " activated" or " deactivated"),
+                        sData.Enabled and "Success" or "Warning"
+                    )
+                end)
+
+                sData._toggleBtn = togBtn
             end
         end
 
-        local scripts = getCategoryScripts(category)
-        contentFrame.CanvasSize = UDim2.new(0, 0, 0, #scripts * 80)
+        -- =================================================================
+        -- Build sidebar buttons
+        -- =================================================================
 
-        for i, scriptData in ipairs(scripts) do
-            local card = createInstance("Frame", {
-                Name = scriptData.Name,
-                Size = UDim2.new(1, -8, 0, 70),
-                BackgroundColor3 = Theme.Surface,
-                BorderSizePixel = 0,
-                LayoutOrder = i,
-            })
-            local cardCorner = createInstance("UICorner", { CornerRadius = UDim.new(0, 8) })
-            cardCorner.Parent = card
-            local cardStroke = createInstance("UIStroke", { Color = Theme.Border, Thickness = 1, Transparency = 0.7 })
-            cardStroke.Parent = card
-
-            -- Icon
-            local iconLabel = createInstance("TextLabel", {
-                Size = UDim2.new(0, 40, 0, 40),
-                Position = UDim2.new(0, 10, 0, 15),
-                BackgroundColor3 = Theme.SurfaceLight,
-                BackgroundTransparency = 0.3,
-                Text = scriptData.Icon,
-                TextSize = 20,
-                BorderSizePixel = 0,
-            })
-            local iconCorner = createInstance("UICorner", { CornerRadius = UDim.new(0, 8) })
-            iconCorner.Parent = iconLabel
-            iconLabel.Parent = card
-
-            -- Script Name
-            local nameLabel = createInstance("TextLabel", {
-                Size = UDim2.new(0, 300, 0, 20),
-                Position = UDim2.new(0, 60, 0, 10),
-                BackgroundTransparency = 1,
-                Text = scriptData.Name,
-                TextColor3 = Theme.TextPrimary,
-                TextSize = 14,
-                Font = Enum.Font.GothamBold,
-                TextXAlignment = Enum.TextXAlignment.Left,
-            })
-            nameLabel.Parent = card
-
-            -- Description
-            local descLabel = createInstance("TextLabel", {
-                Size = UDim2.new(0, 300, 0, 18),
-                Position = UDim2.new(0, 60, 0, 32),
-                BackgroundTransparency = 1,
-                Text = scriptData.Description,
-                TextColor3 = Theme.TextSecondary,
-                TextSize = 11,
-                Font = Enum.Font.Gotham,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                TextTruncate = Enum.TextTruncate.AtEnd,
-            })
-            descLabel.Parent = card
-
-            -- Toggle Button
-            local toggleBtn = createInstance("TextButton", {
-                Name = "Toggle",
-                Size = UDim2.new(0, 80, 0, 28),
-                Position = UDim2.new(1, -90, 0, 21),
-                BackgroundColor3 = scriptData.Enabled and Theme.Success or Theme.SurfaceLight,
-                Text = scriptData.Enabled and "ON" or "OFF",
-                TextColor3 = scriptData.Enabled and Color3.fromRGB(255, 255, 255) or Theme.TextSecondary,
+        for i, cat in ipairs(Categories) do
+            local btn = UI.button({
+                Name = cat,
+                Size = UDim2.new(1, -16, 0, 36),
+                Color = T.SurfaceLight,
+                Text = cat,
                 TextSize = 12,
-                Font = Enum.Font.GothamBold,
-                BorderSizePixel = 0,
+                LayoutOrder = i,
+                Transparency = i == 1 and 0 or 0.5,
+                TextColor = i == 1 and T.Primary or T.TextSecondary,
+                Parent = sidebar,
             })
-            local toggleCorner = createInstance("UICorner", { CornerRadius = UDim.new(0, 6) })
-            toggleCorner.Parent = toggleBtn
-            toggleBtn.Parent = card
 
-            toggleBtn.MouseButton1Click:Connect(function()
-                scriptData.Enabled = not scriptData.Enabled
-                toggleBtn.BackgroundColor3 = scriptData.Enabled and Theme.Success or Theme.SurfaceLight
-                toggleBtn.Text = scriptData.Enabled and "ON" or "OFF"
-                toggleBtn.TextColor3 = scriptData.Enabled and Color3.fromRGB(255, 255, 255) or Theme.TextSecondary
+            if i == 1 then activeCatBtn = btn end
 
-                if scriptData.Callback then
-                    scriptData.Callback(scriptData.Enabled, scriptData.Options)
+            btn.MouseButton1Click:Connect(function()
+                if activeCatBtn then
+                    activeCatBtn.BackgroundTransparency = 0.5
+                    activeCatBtn.TextColor3 = T.TextSecondary
                 end
-
-                notify(
-                    scriptData.Enabled and "Enabled" or "Disabled",
-                    scriptData.Name .. " has been " .. (scriptData.Enabled and "activated" or "deactivated"),
-                    scriptData.Enabled and "Success" or "Warning"
-                )
-            end)
-
-            card.Parent = contentFrame
-        end
-    end
-
-    -- Load first category
-    loadScriptList(categories[1])
-
-    -- =========================================================================
-    -- Toggle Hub
-    -- =========================================================================
-
-    function toggleHub()
-        isHubOpen = not isHubOpen
-
-        if isHubOpen then
-            mainFrame.Visible = true
-            tweenIn(mainFrame, { BackgroundTransparency = 0 })
-            tweenIn(mainFrame, { Position = UDim2.new(0.5, -290, 0.5, -210) })
-            TweenService:Create(blur, TweenInfo.new(Config.AnimSpeed), { Size = Config.BlurSize }):Play()
-            notify("Fate.pw", "Hub opened successfully", "Info")
-        else
-            tweenOut(mainFrame, { BackgroundTransparency = 1 })
-            TweenService:Create(blur, TweenInfo.new(Config.AnimSpeed), { Size = 0 }):Play()
-            task.delay(Config.AnimSpeed, function()
-                mainFrame.Visible = false
+                btn.BackgroundTransparency = 0
+                btn.TextColor3 = T.Primary
+                activeCatBtn = btn
+                loadCategory(cat)
             end)
         end
+
+        loadCategory(Categories[1])
+
+        -- =================================================================
+        -- Watermark
+        -- =================================================================
+
+        if Config.UI.WatermarkEnabled then
+            local wm = UI.frame({
+                Name = "Watermark",
+                Size = UDim2.new(0, 220, 0, 26),
+                Position = UDim2.new(0, 10, 1, -36),
+                Transparency = 0.15,
+                Radius = 6,
+                StrokeColor = T.Primary,
+                StrokeTransparency = 0.6,
+                Parent = hubGui,
+            })
+            UI.label({
+                Size = UDim2.new(1, 0, 1, 0),
+                Text = "Fate.pw  │  v" .. Config.Hub.Version .. "  │  " .. Player.Name,
+                TextColor = T.TextSecondary,
+                TextSize = 11,
+                Font = Enum.Font.GothamBold,
+                Align = Enum.TextXAlignment.Center,
+                Parent = wm,
+            })
+        end
+
+        -- =================================================================
+        -- Toggle Hub
+        -- =================================================================
+
+        local function toggleHub()
+            isHubOpen = not isHubOpen
+            if isHubOpen then
+                Main.Visible = true
+                UI.tween(Main, { BackgroundTransparency = 0, Position = UDim2.new(0.5, -280, 0.5, -200) }, Config.Hub.AnimSpeed)
+                UI.tween(blur, { Size = Config.Hub.BlurSize }, Config.Hub.AnimSpeed)
+            else
+                UI.tween(Main, { BackgroundTransparency = 1 }, 0.25)
+                UI.tween(blur, { Size = 0 }, 0.25)
+                task.delay(0.25, function() Main.Visible = false end)
+            end
+        end
+
+        closeBtn.MouseButton1Click:Connect(toggleHub)
+        minBtn.MouseButton1Click:Connect(toggleHub)
+
+        -- Keybind
+        UserInputService.InputBegan:Connect(function(input, gp)
+            if gp then return end
+            if input.KeyCode == Config.Hub.ToggleKey then toggleHub() end
+        end)
     end
+
+    -- =====================================================================
+    -- Anti-Removal
+    -- =====================================================================
+
+    task.spawn(function()
+        while task.wait(5) do
+            if not hubGui or not hubGui.Parent then
+                buildHub()
+            end
+        end
+    end)
+
+    -- =====================================================================
+    -- Boot
+    -- =====================================================================
+
+    buildHub()
+    task.wait(0.5)
+    notify("Fate.pw", "Hub loaded — press Right Ctrl", "Success")
+
 end
-
--- =========================================================================
--- Keybind Handler
--- =========================================================================
-
-UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-    if gameProcessed then return end
-    if input.KeyCode == Config.ToggleKey then
-        toggleHub()
-    end
-end)
-
--- =========================================================================
--- Anti-Detection (Watermark Shield)
--- =========================================================================
-
-task.spawn(function()
-    -- Periodically check if the GUI was destroyed (e.g., by anti-cheat)
-    while true do
-        task.wait(5)
-        if hubScreenGui and not hubScreenGui.Parent then
-            buildHubUI()
-        end
-    end
-end)
-
--- =========================================================================
--- Bootstrap
--- =========================================================================
-
-buildHubUI()
-notify("Fate.pw", "Universal hub loaded! Press Right Ctrl to toggle.", "Success")

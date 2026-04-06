@@ -1,86 +1,49 @@
 --[[
     Network.lua
     -----------
-    Client-side network module for fetching scripts and updates from Fate.pw API.
-    Handles remote script loading with proper error handling.
+    HTTP wrapper for the Fate.pw API.
+    Pure module — no dependencies (only game services).
 
     @author Sethdsai
     @version 1.0.0
     @license MIT
 ]]
 
-local HttpService = game:GetService("HttpService")
+return function()
+    local HttpService = game:GetService("HttpService")
 
-local Network = {}
+    local Network = {}
+    Network.API_BASE = "https://api.fate.pw/v1"
 
--- =========================================================================
--- Configuration
--- =========================================================================
-
-Network.API_BASE = "https://api.fate.pw/v1"
-Network.TIMEOUT = 10
-
--- =========================================================================
--- HTTP Wrapper
--- =========================================================================
-
-local function request(url: string, method: string?): {[string]: any}
-    local success, response = pcall(function()
-        return HttpService:RequestAsync({
-            Url = url,
-            Method = method or "GET",
-            Headers = {
-                ["User-Agent"] = "Fate.pw/1.0",
-                ["Content-Type"] = "application/json",
-            },
-        })
-    end)
-
-    if not success then
-        return { success = false, error = response }
+    local function request(url, method)
+        local ok, res = pcall(function()
+            return HttpService:RequestAsync({
+                Url = url,
+                Method = method or "GET",
+                Headers = {
+                    ["User-Agent"] = "Fate.pw/1.0",
+                    ["Content-Type"] = "application/json",
+                },
+            })
+        end)
+        if not ok then return { success = false, error = res } end
+        if res.Success then
+            local decoded = pcall(function() return HttpService:JSONDecode(res.Body) end)
+            return { success = true, data = decoded, status = res.StatusCode }
+        end
+        return { success = false, error = "HTTP " .. res.StatusCode, status = res.StatusCode }
     end
 
-    if response.Success then
-        local decoded = HttpService:JSONDecode(response.Body)
-        return { success = true, data = decoded, status = response.StatusCode }
-    else
-        return { success = false, error = "HTTP " .. response.StatusCode, status = response.StatusCode }
-    end
-end
-
--- =========================================================================
--- Public Methods
--- =========================================================================
-
-function Network.fetchScriptList(): {[string]: any}
-    return request(Network.API_BASE .. "/scripts")
-end
-
-function Network.fetchScript(id: string): {[string]: any}
-    return request(Network.API_BASE .. "/scripts/" .. id)
-end
-
-function Network.checkUpdates(): {[string]: any}
-    return request(Network.API_BASE .. "/updates")
-end
-
-function Network.fetchThemes(): {[string]: any}
-    return request(Network.API_BASE .. "/themes")
-end
-
-function Network.reportBug(data: {[string]: any}): {[string]: any}
-    local success, response = pcall(function()
-        return HttpService:PostAsync(
-            Network.API_BASE .. "/bugs",
-            HttpService:JSONEncode(data)
-        )
-    end)
-
-    if not success then
-        return { success = false, error = response }
+    function Network.fetchScripts() return request(Network.API_BASE .. "/scripts") end
+    function Network.fetchScript(id) return request(Network.API_BASE .. "/scripts/" .. id) end
+    function Network.checkUpdates() return request(Network.API_BASE .. "/updates") end
+    function Network.fetchThemes() return request(Network.API_BASE .. "/themes") end
+    function Network.reportBug(data)
+        local ok, res = pcall(function()
+            return HttpService:PostAsync(Network.API_BASE .. "/bugs", HttpService:JSONEncode(data))
+        end)
+        return { success = ok, error = not ok and res or nil }
     end
 
-    return { success = true }
+    return Network
 end
-
-return Network

@@ -2,234 +2,190 @@
     UIHelper.lua
     ------------
     Reusable UI component factory for the Fate.pw hub.
-    Creates styled buttons, cards, toggles, and other elements.
+    Creates styled buttons, toggles, labels, search bars, and cards.
+    Dependency: ThemeManager (injected by loader)
 
     @author Sethdsai
     @version 1.0.0
     @license MIT
 ]]
 
-local TweenService = game:GetService("TweenService")
-local ThemeManager = require(script.Parent.Parent.Shared.Theme)
+return function(ThemeManager)
+    local TweenService = game:GetService("TweenService")
+    local ANIM_SPEED = 0.25
 
-local UIHelper = {}
+    local UI = {}
 
-local ANIM_SPEED = 0.25
+    -- shorthand
+    local function T() return ThemeManager.current end
 
--- =========================================================================
--- Theme Shortcut
--- =========================================================================
+    -- =====================================================================
+    -- Primitives
+    -- =====================================================================
 
-local function getTheme()
-    return ThemeManager.getTheme()
-end
-
--- =========================================================================
--- Create Rounded Frame
--- =========================================================================
-
-function UIHelper.createFrame(props: {[string]: any}): Frame
-    local frame = Instance.new("Frame")
-    frame.BackgroundColor3 = props.BackgroundColor3 or getTheme().Surface
-    frame.BorderSizePixel = 0
-    frame.Size = props.Size or UDim2.new(1, 0, 0, 40)
-    frame.Position = props.Position or UDim2.new(0, 0, 0, 0)
-    frame.BackgroundTransparency = props.BackgroundTransparency or 0
-    frame.Name = props.Name or "Frame"
-
-    if props.CornerRadius then
-        local corner = Instance.new("UICorner")
-        corner.CornerRadius = typeof(props.CornerRadius) == "UDim" and props.CornerRadius or UDim.new(0, props.CornerRadius)
-        corner.Parent = frame
+    function UI.corner(parent, rad)
+        local c = Instance.new("UICorner")
+        c.CornerRadius = rad or UDim.new(0, 8)
+        c.Parent = parent
+        return c
     end
 
-    if props.BorderColor3 then
-        local stroke = Instance.new("UIStroke")
-        stroke.Color = props.BorderColor3
-        stroke.Thickness = props.BorderThickness or 1
-        stroke.Transparency = props.BorderTransparency or 0.5
-        stroke.Parent = frame
+    function UI.stroke(parent, color, thickness, transparency)
+        local s = Instance.new("UIStroke")
+        s.Color = color or T().Border
+        s.Thickness = thickness or 1
+        s.Transparency = transparency or 0.5
+        s.Parent = parent
+        return s
     end
 
-    if props.Parent then
-        frame.Parent = props.Parent
+    function UI.padding(parent, t, r, b, l)
+        local p = Instance.new("UIPadding")
+        p.PaddingTop = UDim.new(0, t or 0)
+        p.PaddingRight = UDim.new(0, r or 0)
+        p.PaddingBottom = UDim.new(0, b or 0)
+        p.PaddingLeft = UDim.new(0, l or 0)
+        p.Parent = parent
+        return p
     end
 
-    return frame
-end
-
--- =========================================================================
--- Create Styled Button
--- =========================================================================
-
-function UIHelper.createButton(props: {[string]: any}): TextButton
-    local btn = Instance.new("TextButton")
-    btn.Size = props.Size or UDim2.new(0, 100, 0, 32)
-    btn.Position = props.Position or UDim2.new(0, 0, 0, 0)
-    btn.BackgroundColor3 = props.BackgroundColor3 or getTheme().SurfaceLight
-    btn.BorderSizePixel = 0
-    btn.Text = props.Text or "Button"
-    btn.TextColor3 = props.TextColor3 or getTheme().TextPrimary
-    btn.TextSize = props.TextSize or 13
-    btn.Font = props.Font or Enum.Font.GothamBold
-    btn.Name = props.Name or "Button"
-    btn.AutoButtonColor = false
-
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 6)
-    corner.Parent = btn
-
-    if props.Parent then
-        btn.Parent = props.Parent
+    function UI.tween(obj, props, dur)
+        return TweenService:Create(obj, TweenInfo.new(dur or ANIM_SPEED, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), props):Play()
     end
 
-    -- Hover effect
-    btn.MouseEnter:Connect(function()
-        TweenService:Create(btn, TweenInfo.new(ANIM_SPEED), {
-            BackgroundTransparency = 0.2,
-        }):Play()
-    end)
+    -- =====================================================================
+    -- Components
+    -- =====================================================================
 
-    btn.MouseLeave:Connect(function()
-        TweenService:Create(btn, TweenInfo.new(ANIM_SPEED), {
-            BackgroundTransparency = 0,
-        }):Play()
-    end)
-
-    if props.OnClick then
-        btn.MouseButton1Click:Connect(props.OnClick)
+    function UI.frame(props)
+        local f = Instance.new("Frame")
+        f.BackgroundColor3 = props.Color or T().Surface
+        f.BorderSizePixel = 0
+        f.Size = props.Size or UDim2.new(1, 0, 0, 40)
+        f.Position = props.Position or UDim2.new(0, 0, 0, 0)
+        f.BackgroundTransparency = props.Transparency or 0
+        f.Name = props.Name or "Frame"
+        if props.Radius then UI.corner(f, typeof(props.Radius) == "UDim" and props.Radius or UDim.new(0, props.Radius)) end
+        if props.StrokeColor then UI.stroke(f, props.StrokeColor, props.StrokeThickness, props.StrokeTransparency) end
+        if props.Parent then f.Parent = props.Parent end
+        return f
     end
 
-    return btn
-end
+    function UI.button(props)
+        local btn = Instance.new("TextButton")
+        btn.Size = props.Size or UDim2.new(0, 100, 0, 32)
+        btn.Position = props.Position or UDim2.new(0, 0, 0, 0)
+        btn.BackgroundColor3 = props.Color or T().SurfaceLight
+        btn.BorderSizePixel = 0
+        btn.Text = props.Text or "Button"
+        btn.TextColor3 = props.TextColor or T().TextPrimary
+        btn.TextSize = props.TextSize or 13
+        btn.Font = props.Font or Enum.Font.GothamBold
+        btn.Name = props.Name or "Button"
+        btn.AutoButtonColor = false
+        UI.corner(btn, UDim.new(0, 6))
+        if props.Parent then btn.Parent = props.Parent end
 
--- =========================================================================
--- Create Toggle Switch
--- =========================================================================
-
-function UIHelper.createToggle(props: {[string]: any}): Frame
-    local container = Instance.new("Frame")
-    container.Size = UDim2.new(0, 48, 0, 26)
-    container.Position = props.Position or UDim2.new(1, -58, 0.5, -13)
-    container.BackgroundColor3 = props.Enabled and getTheme().Success or getTheme().SurfaceLight
-    container.BorderSizePixel = 0
-    container.Name = props.Name or "Toggle"
-
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(1, 0)
-    corner.Parent = container
-
-    local knob = Instance.new("Frame")
-    knob.Size = UDim2.new(0, 20, 0, 20)
-    knob.Position = props.Enabled and UDim2.new(1, -22, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
-    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    knob.BorderSizePixel = 0
-
-    local knobCorner = Instance.new("UICorner")
-    knobCorner.CornerRadius = UDim.new(1, 0)
-    knobCorner.Parent = knob
-    knob.Parent = container
-
-    if props.Parent then
-        container.Parent = props.Parent
+        btn.MouseEnter:Connect(function() UI.tween(btn, { BackgroundTransparency = 0.2 }, 0.2) end)
+        btn.MouseLeave:Connect(function() UI.tween(btn, { BackgroundTransparency = 0 }, 0.2) end)
+        if props.OnClick then btn.MouseButton1Click:Connect(props.OnClick) end
+        return btn
     end
 
-    local isOn = props.Enabled or false
+    function UI.toggle(props)
+        local container = Instance.new("Frame")
+        container.Size = UDim2.new(0, 48, 0, 26)
+        container.Position = props.Position or UDim2.new(1, -58, 0.5, -13)
+        container.BackgroundColor3 = props.On and T().Success or T().SurfaceLight
+        container.BorderSizePixel = 0
+        container.Name = props.Name or "Toggle"
+        UI.corner(container, UDim.new(1, 0))
 
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, 0, 1, 0)
-    btn.BackgroundTransparency = 1
-    btn.Text = ""
-    btn.Parent = container
+        local knob = Instance.new("Frame")
+        knob.Size = UDim2.new(0, 20, 0, 20)
+        knob.Position = props.On and UDim2.new(1, -22, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
+        knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        knob.BorderSizePixel = 0
+        UI.corner(knob, UDim.new(1, 0))
+        knob.Parent = container
 
-    btn.MouseButton1Click:Connect(function()
-        isOn = not isOn
-        TweenService:Create(container, TweenInfo.new(ANIM_SPEED), {
-            BackgroundColor3 = isOn and getTheme().Success or getTheme().SurfaceLight,
-        }):Play()
-        TweenService:Create(knob, TweenInfo.new(ANIM_SPEED), {
-            Position = isOn and UDim2.new(1, -22, 0.5, -10) or UDim2.new(0, 3, 0.5, -10),
-        }):Play()
+        if props.Parent then container.Parent = props.Parent end
 
-        if props.OnToggle then
-            props.OnToggle(isOn)
-        end
-    end)
+        local isOn = props.On or false
+        local click = Instance.new("TextButton")
+        click.Size = UDim2.new(1, 0, 1, 0)
+        click.BackgroundTransparency = 1
+        click.Text = ""
+        click.Parent = container
 
-    return container, function() return isOn end
-end
-
--- =========================================================================
--- Create Label
--- =========================================================================
-
-function UIHelper.createLabel(props: {[string]: any}): TextLabel
-    local label = Instance.new("TextLabel")
-    label.Size = props.Size or UDim2.new(1, 0, 0, 20)
-    label.Position = props.Position or UDim2.new(0, 0, 0, 0)
-    label.BackgroundTransparency = 1
-    label.Text = props.Text or ""
-    label.TextColor3 = props.TextColor3 or getTheme().TextPrimary
-    label.TextSize = props.TextSize or 14
-    label.Font = props.Font or Enum.Font.Gotham
-    label.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
-    label.Name = props.Name or "Label"
-    label.TextTruncate = Enum.TextTruncate.AtEnd
-
-    if props.Parent then
-        label.Parent = props.Parent
-    end
-
-    return label
-end
-
--- =========================================================================
--- Create Search Bar
--- =========================================================================
-
-function UIHelper.createSearchBar(props: {[string]: any}): TextBox
-    local frame = UIHelper.createFrame({
-        Name = "SearchBar",
-        Size = props.Size or UDim2.new(1, -20, 0, 36),
-        Position = props.Position or UDim2.new(0, 10, 0, 0),
-        BackgroundColor3 = getTheme().Surface,
-        CornerRadius = 8,
-        BorderColor3 = getTheme().Border,
-        Parent = props.Parent,
-    })
-
-    local searchIcon = UIHelper.createLabel({
-        Name = "SearchIcon",
-        Size = UDim2.new(0, 36, 0, 36),
-        Position = UDim2.new(0, 0, 0, 0),
-        Text = "🔍",
-        TextSize = 16,
-        TextXAlignment = Enum.TextXAlignment.Center,
-        Parent = frame,
-    })
-
-    local input = Instance.new("TextBox")
-    input.Size = UDim2.new(1, -46, 1, 0)
-    input.Position = UDim2.new(0, 36, 0, 0)
-    input.BackgroundTransparency = 1
-    input.Text = props.Placeholder or "Search scripts..."
-    input.PlaceholderText = props.Placeholder or "Search scripts..."
-    input.PlaceholderColor3 = getTheme().TextSecondary
-    input.TextColor3 = getTheme().TextPrimary
-    input.TextSize = 13
-    input.Font = Enum.Font.Gotham
-    input.TextXAlignment = Enum.TextXAlignment.Left
-    input.ClearTextOnFocus = false
-    input.Name = "Input"
-
-    if props.OnSearch then
-        input:GetPropertyChangedSignal("Text"):Connect(function()
-            props.OnSearch(input.Text)
+        click.MouseButton1Click:Connect(function()
+            isOn = not isOn
+            TweenService:Create(container, TweenInfo.new(ANIM_SPEED), { BackgroundColor3 = isOn and T().Success or T().SurfaceLight }):Play()
+            TweenService:Create(knob, TweenInfo.new(ANIM_SPEED), { Position = isOn and UDim2.new(1, -22, 0.5, -10) or UDim2.new(0, 3, 0.5, -10) }):Play()
+            if props.OnToggle then props.OnToggle(isOn) end
         end)
+
+        return container
     end
 
-    input.Parent = frame
-    return input
-end
+    function UI.label(props)
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = props.Size or UDim2.new(1, 0, 0, 20)
+        lbl.Position = props.Position or UDim2.new(0, 0, 0, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.Text = props.Text or ""
+        lbl.TextColor3 = props.TextColor or T().TextPrimary
+        lbl.TextSize = props.TextSize or 14
+        lbl.Font = props.Font or Enum.Font.Gotham
+        lbl.TextXAlignment = props.Align or Enum.TextXAlignment.Left
+        lbl.Name = props.Name or "Label"
+        lbl.TextTruncate = Enum.TextTruncate.AtEnd
+        if props.Parent then lbl.Parent = props.Parent end
+        return lbl
+    end
 
-return UIHelper
+    function UI.searchBar(props)
+        local frame = UI.frame({
+            Name = "SearchBar",
+            Size = props.Size or UDim2.new(1, -20, 0, 36),
+            Position = props.Position or UDim2.new(0, 10, 0, 0),
+            Radius = 8,
+            StrokeColor = T().Border,
+            Parent = props.Parent,
+        })
+
+        UI.label({
+            Size = UDim2.new(0, 36, 0, 36),
+            Position = UDim2.new(0, 0, 0, 0),
+            Text = "🔍",
+            TextSize = 16,
+            Align = Enum.TextXAlignment.Center,
+            Parent = frame,
+        })
+
+        local input = Instance.new("TextBox")
+        input.Size = UDim2.new(1, -46, 1, 0)
+        input.Position = UDim2.new(0, 36, 0, 0)
+        input.BackgroundTransparency = 1
+        input.Text = ""
+        input.PlaceholderText = props.Placeholder or "Search scripts..."
+        input.PlaceholderColor3 = T().TextSecondary
+        input.TextColor3 = T().TextPrimary
+        input.TextSize = 13
+        input.Font = Enum.Font.Gotham
+        input.TextXAlignment = Enum.TextXAlignment.Left
+        input.ClearTextOnFocus = false
+        input.Name = "Input"
+        input.Parent = frame
+
+        if props.OnSearch then
+            input:GetPropertyChangedSignal("Text"):Connect(function()
+                props.OnSearch(input.Text)
+            end)
+        end
+
+        return input
+    end
+
+    return UI
+end

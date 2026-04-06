@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="refreshGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#8B5CF6"/>
+      <stop offset="100%" style="stop-color:#06B6D4"/>
+    </linearGradient>
+  </defs>
+  <path d="M 32 8 A 24 24 0 0 1 56 32" fill="none" stroke="url(#refreshGrad)" stroke-width="4" stroke-linecap="round"/>
+  <polygon points="56,22 56,42 42,32" fill="url(#refreshGrad)"/>
+  <path d="M 32 56 A 24 24 0 0 1 8 32" fill="none" stroke="url(#refreshGrad)" stroke-width="4" stroke-linecap="round"/>
+  <polygon points="8,42 8,22 22,32" fill="url(#refreshGrad)"/>
+</svg>

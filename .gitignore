@@ -1,0 +1,32 @@
+# Roblox-specific ignores
+*.rbxl
+*.rbxlx
+*.rbxm
+*.rbxmx
+
+# Rojo
+*.rbxl.lock
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Build outputs
+/build/
+/dist/
+/out/
+
+# Sensitive files
+.env
+.env.local
+
+# AI-generated source images (keep processed icons only)
+assets/icons/raw/

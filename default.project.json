@@ -1,0 +1,31 @@
+{
+  "name": "fate-pw",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "FateHub": {
+        "Shared": {
+          "$path": "src/Shared"
+        },
+        "Modules": {
+          "$path": "src/Modules"
+        },
+        "Remotes": {
+          "$className": "Folder"
+        }
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "FateLoader": {
+          "$path": "src/Client"
+        }
+      }
+    },
+    "ServerScriptService": {
+      "FateServer": {
+        "$path": "src/Server"
+      }
+    }
+  }
+}
